@@ -961,6 +961,37 @@ local function createImageLibrary()
     end
     return library
 end
+local isMatch = (function()
+    local function clean(s: string): string
+        return (string.gsub(s, "%s+", ""))
+    end
+    local function countChars(s: string): {[number]: number}
+        local counts: {[number]: number} = {}
+        s = clean(s)
+        if utf8.len(s) then
+            for _, cp in utf8.codes(s) do
+                counts[cp] = (counts[cp] or 0) + 1
+            end
+        else
+            for i = 1, #s do
+                local b = string.byte(s, i)
+                counts[b] = (counts[b] or 0) + 1
+            end
+        end
+        return counts
+    end
+    local function isSubset(search: string, target: string): boolean
+        local sc = countChars(search)
+        local tc = countChars(target)
+        for cp, n in pairs(sc) do
+            if (tc[cp] or 0) < n then
+                return false
+            end
+        end
+        return true
+    end
+    return isSubset
+end)()
 local images = createImageLibrary()
 local FAKE_RES = Vector2.new(1280, 720)
 local cam = workspace.CurrentCamera
@@ -2617,7 +2648,7 @@ local function makeToggle(label, key, terms)
 end
 local function makeIconReplacer()
     local item = makeItem("IconReplacer",
-        "图标替换 恢复 图片 图像 贴花 本地 文件 槽位 选择全部 清空选择 icon image decal replace restore file gif png jpg tiff webp heic avif id")
+        "图标替换 恢复 图片 图像 贴花 本地 文件 槽位 选择全部 清空选择 选择本地图片 替换所选 替换全部 恢复所选 恢复全部 输入贴花/图像ID icon image decal replace restore file gif png jpg tiff webp heic avif id")
     createText(createRow(item, "Title", 22), "图标替换", 15, WHITE)
     local currentSource = nil
     local selected = {}
@@ -2716,12 +2747,15 @@ local function makeIconReplacer()
             end
         end)
     end
+    idInput:GetPropertyChangedSignal("Text"):Connect(function()
+        local digits = string.gsub(idInput.Text, "%D", "")
+        if digits ~= idInput.Text then idInput.Text = digits end
+    end)
     idInput.FocusLost:Connect(function(enterPressed)
         if not enterPressed then return end
-        local id = string.match(idInput.Text, "^%s*(%d+)%s*$")
-            or string.match(idInput.Text, "^%s*rbxassetid://(%d+)%s*$")
+        local id = string.match(idInput.Text, "^%d+$")
         if not id then
-            notify("请输入纯数字的贴花/图像 ID")
+            notify("请输入贴花/图像 ID")
             return
         end
         setSource("id:" .. id)
@@ -2730,11 +2764,11 @@ local function makeIconReplacer()
         local query = string.lower(fileSearch.Text)
         local visible = 0
         for _, entry in ipairs(fileRows) do
-            local match = string.find(string.lower(entry.name), query, 1, true) ~= nil
+            local match = isMatch(query, string.lower(entry.name))
             entry.button.Visible = match
             if match then visible = visible + 1 end
         end
-        emptyLabel.Visible = visible == 0
+    emptyLabel.Visible = visible == 0
         emptyLabel.Text = #fileRows == 0 and ("配置文件所在目录没有图片\n" .. CONFIG_FILE) or "没有匹配的文件"
         fileList.CanvasPosition = Vector2.new(0, 0)
     end
@@ -2963,12 +2997,17 @@ local function createSearch()
     })
     local function applyFilter()
         local query = searchRow.Visible and string.lower(input.Text) or ""
-        query = string.match(query, "^%s*(.-)%s*$")
+        query = (string.gsub(query, "%s+", ""))
         local matched = {}
         for _, entry in ipairs(searchIndex) do
-            local haystack = string.lower(entry.terms .. " " .. entry.category.title
-                .. " " .. (entry.group and entry.group.title or ""))
-            local match = query == "" or string.find(haystack, query, 1, true) ~= nil
+            local targets = string.split(entry.terms, " ")
+            table.insert(targets, entry.category.title)
+            table.insert(targets, entry.group and entry.group.title or "")
+            local match = query == ""
+            for _, target in ipairs(targets) do
+                if match then break end
+                match = isMatch(query, string.lower(target))
+            end
             entry.frame.Visible = match
             if match then
                 matched[entry.category] = true
