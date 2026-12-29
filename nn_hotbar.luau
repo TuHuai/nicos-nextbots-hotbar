@@ -13,6 +13,19 @@ local pg = lp:WaitForChild("PlayerGui")
 local env = (getgenv and getgenv()) or _G
 local CONFIG_FILE = "nnb_Hotbar_Config.json"
 local DELETE_CONFIG_ON_UNLOAD = false
+local FOLDERS = {
+    userIcon = "nnb_Hotbar_Icon",
+    menuIcon = "nnb_Hotbar_MenuIconCache",
+    gif = "nnb_Hotbar_GifCache",
+    tiff = "nnb_Hotbar_TiffCache",
+}
+function FOLDERS.ensure(name)
+    if not makefolder then return false end
+    return (pcall(function()
+        if not (isfolder and isfolder(name)) then makefolder(name) end
+    end))
+end
+FOLDERS.ensure(FOLDERS.userIcon)
 if env.__NicoHotbar and env.__NicoHotbar.unload then
     pcall(env.__NicoHotbar.unload)
 end
@@ -38,7 +51,7 @@ local DEFAULTS = {
     showNameFallback = true,
     nameSize = 14,
     nameA = 100, nameR = 255, nameG = 255, nameB = 255,
-    showHighlight = true,
+    showEquipHighlight = true,
     highlightScale = 110,
     highlightA = 25, highlightR = 255, highlightG = 255, highlightB = 255,
     itemDragging = true,
@@ -141,13 +154,14 @@ local function nativeGap(screenH)
     return screenH * 0.025 + s - (state.slotSize + s * 2) * 0.025
 end
 local function createImageLibrary()
-    local CACHE_FOLDER = "nnb_Hotbar_GifCache"
-    local FRAME_PREFIX = "nnb_GifFrame_"
-    local MAX_SIDE = 150
-    local MAX_FRAMES = 100
-    local THUMB_SIDE = 52
-    local THUMB_FRAMES = 40
-    local TIFF_SIDE = 420
+    local GIF_PREFIX = "nnb_GifFrame_"
+    local TIFF_PREFIX = "nnb_TiffImage_"
+    local GIF_MAX_SIDE = 2048
+    local GIF_MAX_FRAMES = 120
+    local GIF_THUMB_SIDE = 512
+    local GIF_THUMB_FRAMES = 60
+    local TIFF_MAX_SIDE = 2048
+    local TIFF_THUMB_SIDE = 512
     local EXTENSIONS = {
         png = true, jpg = true, jpeg = true, gif = true, bmp = true, tga = true,
         tif = true, tiff = true, webp = true, heic = true, heif = true, avif = true,
@@ -742,50 +756,45 @@ local function createImageLibrary()
         end
         return h
     end
-    local function cacheKey(data, tag)
-        local prefix = FRAME_PREFIX
-        if makefolder then
-            local ok = pcall(function()
-                if not (isfolder and isfolder(CACHE_FOLDER)) then makefolder(CACHE_FOLDER) end
-            end)
-            if ok then prefix = CACHE_FOLDER .. "/" .. FRAME_PREFIX end
-        end
-        return prefix .. tag .. #data .. "_" .. hashData(data)
+    local function cachePath(data, folder, prefix)
+        if FOLDERS.ensure(folder) then prefix = folder .. "/" .. prefix end
+        return prefix .. #data .. "_" .. hashData(data)
     end
     local function loadGif(data, thumb)
-        local key = cacheKey(data, thumb and "t_" or "")
-        local indexFile = key .. ".json"
+        local gifKey = cachePath(data, FOLDERS.gif, thumb and (GIF_PREFIX .. "t_") or GIF_PREFIX)
+        local gifIndexFile = gifKey .. ".json"
         local delays
         pcall(function()
-            if isfile(indexFile) then
-                local saved = HttpService:JSONDecode(readfile(indexFile))
+            if isfile(gifIndexFile) then
+                local saved = HttpService:JSONDecode(readfile(gifIndexFile))
                 for i = 1, #saved do
-                    assert(isfile(key .. "_" .. i .. ".png"))
+                    assert(isfile(gifKey .. "_" .. i .. ".png"))
                 end
                 if #saved > 0 then delays = saved end
             end
         end)
         if not delays then
-            delays = renderGif(data, thumb and THUMB_SIDE or MAX_SIDE, thumb and THUMB_FRAMES or MAX_FRAMES, function(i, png)
-                writefile(key .. "_" .. i .. ".png", png)
-            end)
-            writefile(indexFile, HttpService:JSONEncode(delays))
+            delays = renderGif(data, thumb and GIF_THUMB_SIDE or GIF_MAX_SIDE,
+                thumb and GIF_THUMB_FRAMES or GIF_MAX_FRAMES, function(i, png)
+                    writefile(gifKey .. "_" .. i .. ".png", png)
+                end)
+            writefile(gifIndexFile, HttpService:JSONEncode(delays))
         end
-        local frames, ends, total = {}, {}, 0
+        local gifFrames, gifEnds, gifTotal = {}, {}, 0
         for i, delay in ipairs(delays) do
-            frames[i] = getAsset(key .. "_" .. i .. ".png")
-            total = total + delay
-            ends[i] = total
+            gifFrames[i] = getAsset(gifKey .. "_" .. i .. ".png")
+            gifTotal = gifTotal + delay
+            gifEnds[i] = gifTotal
         end
-        pcall(function() game:GetService("ContentProvider"):PreloadAsync(frames) end)
-        return { frames = frames, ends = ends, total = total }
+        pcall(function() game:GetService("ContentProvider"):PreloadAsync(gifFrames) end)
+        return { gifFrames = gifFrames, gifEnds = gifEnds, gifTotal = gifTotal }
     end
     local function loadTiff(data, thumb)
-        local file = cacheKey(data, thumb and "tt_" or "tf_") .. ".png"
-        if not (isfile and isfile(file)) then
-            writefile(file, renderTiff(data, thumb and THUMB_SIDE or TIFF_SIDE))
+        local tiffFile = cachePath(data, FOLDERS.tiff, thumb and (TIFF_PREFIX .. "thumb_") or TIFF_PREFIX) .. ".png"
+        if not (isfile and isfile(tiffFile)) then
+            writefile(tiffFile, renderTiff(data, thumb and TIFF_THUMB_SIDE or TIFF_MAX_SIDE))
         end
-        return { frames = { getAsset(file) } }
+        return { image = getAsset(tiffFile) }
     end
     local function probeImage(url)
         local provider = game:GetService("ContentProvider")
@@ -827,11 +836,13 @@ local function createImageLibrary()
         end
         local kind = isDecal and "贴花" or assetType == 1 and "图像" or "贴花/图像"
         local image = texture or ("rbxassetid://" .. value)
-        if probeImage(image) ~= "ok" then
+        local probed = probeImage(image)
+        if probed ~= "ok" then
             image = "rbxthumb://type=Asset&id=" .. value .. "&w=420&h=420"
-            if probeImage(image) == "fail" then error("无法加载该" .. kind .. " ID", 0) end
+            probed = probeImage(image)
+            if probed == "fail" then error("无法加载该" .. kind .. " ID", 0) end
         end
-        return { frames = { image }, kind = kind }
+        return { image = image, kind = kind, confirmed = probed == "ok" }
     end
     local function loadSource(source)
         local kind, value = string.match(source, "^(%a+):(.+)$")
@@ -841,8 +852,9 @@ local function createImageLibrary()
         local thumb = kind == "thumb"
         assert(kind == "file" or thumb, "无法识别的图片来源")
         assert(getAsset and readfile and isfile, "执行器不支持读取本地图片")
-        assert(isfile(value), "找不到文件 " .. value)
-        local data = readfile(value)
+        local path = FOLDERS.userIcon .. "/" .. value
+        assert(isfile(path), "找不到文件 " .. path)
+        local data = readfile(path)
         local head = string.sub(data, 1, 4)
         if head == "GIF8" then
             assert(writefile, "执行器不支持写入文件，无法播放 GIF")
@@ -852,20 +864,21 @@ local function createImageLibrary()
             assert(writefile, "执行器不支持写入文件，无法转换 TIFF")
             return loadTiff(data, thumb)
         end
-        local url = getAsset(value)
+        local url = getAsset(path)
         local extension = string.match(string.lower(value), "%.(%w+)$")
         local native = string.sub(data, 1, 4) == "\137PNG" or string.sub(data, 1, 2) == "\255\216"
         if ENGINE_UNSURE[extension] and not native and probeImage(url) ~= "ok" then
             error("Roblox 引擎无法解码 " .. string.upper(extension) .. "，请先转换为 PNG", 0)
         end
-        return { frames = { url } }
+        return { image = url }
     end
     local function resolve(source, entry)
         local ok, result = pcall(loadSource, source)
         if ok then
             entry.status = "ready"
-            entry.frames, entry.ends, entry.total = result.frames, result.ends, result.total
-            entry.kind = result.kind
+            entry.image = result.image
+            entry.gifFrames, entry.gifEnds, entry.gifTotal = result.gifFrames, result.gifEnds, result.gifTotal
+            entry.kind, entry.confirmed = result.kind, result.confirmed
         else
             entry.status = "failed"
             entry.message = tostring(result)
@@ -922,15 +935,16 @@ local function createImageLibrary()
     function library.get(source)
         return cache[source]
     end
-    function library.frame(source)
+    function library.current(source)
         local entry = cache[source]
         if not entry or entry.status ~= "ready" then return nil end
-        if #entry.frames == 1 then return entry.frames[1] end
-        local now = os.clock() % entry.total
-        for i, finish in ipairs(entry.ends) do
-            if now < finish then return entry.frames[i] end
+        if not entry.gifFrames then return entry.image end
+        if #entry.gifFrames == 1 then return entry.gifFrames[1] end
+        local now = os.clock() % entry.gifTotal
+        for i, finish in ipairs(entry.gifEnds) do
+            if now < finish then return entry.gifFrames[i] end
         end
-        return entry.frames[#entry.frames]
+        return entry.gifFrames[#entry.gifFrames]
     end
     function library.thumbnail(name)
         if not getAsset then return nil end
@@ -938,21 +952,19 @@ local function createImageLibrary()
         if extension == "gif" or extension == "tif" or extension == "tiff" or ENGINE_UNSURE[extension] then
             return nil
         end
-        local ok, result = pcall(getAsset, name)
+        local ok, result = pcall(getAsset, FOLDERS.userIcon .. "/" .. name)
         return ok and result or nil
     end
     function library.list()
         local result = {}
         if not listfiles then return result, false end
-        local ok, files = pcall(listfiles, "")
-        if not ok or type(files) ~= "table" then
-            ok, files = pcall(listfiles, ".")
-        end
+        FOLDERS.ensure(FOLDERS.userIcon)
+        local ok, files = pcall(listfiles, FOLDERS.userIcon)
         if not ok or type(files) ~= "table" then return result, false end
         for _, path in ipairs(files) do
             local name = string.match(path, "([^/\\]+)$")
             local extension = name and string.match(string.lower(name), "%.(%w+)$")
-            if extension and EXTENSIONS[extension] and string.sub(name, 1, #FRAME_PREFIX) ~= FRAME_PREFIX then
+            if extension and EXTENSIONS[extension] then
                 table.insert(result, name)
             end
         end
@@ -1382,7 +1394,7 @@ local function startRewrite()
                     if running then updateButton(i) end
                 end)
             end
-            custom = images.frame(source)
+            custom = images.current(source)
         end
         icon.Image = custom or (tool and tool.TextureId) or ""
         icon.ScaleType = custom and Enum.ScaleType.Fit or Enum.ScaleType.Stretch
@@ -1396,7 +1408,7 @@ local function startRewrite()
         tip.Position = UDim2.new(0.5, -w / 2, 0, -25)
         local equipped = tool ~= nil and tool.Parent == character
         if equipped then lastEquippedSlot = i end
-        button.Highlight.Visible = state.showHighlight and equipped
+        button.Highlight.Visible = state.showEquipHighlight and equipped
         button.BackgroundColor3 = rgb("slot")
         button.BackgroundTransparency = alpha("slot")
         if swapFrom == i then
@@ -1829,8 +1841,8 @@ local function startRewrite()
             local button = buttons[i]
             local source = state.slotIcons[i]
             if button and shown[i] and source ~= "" then
-                local frame = images.frame(source)
-                if frame and button.Icon.Image ~= frame then button.Icon.Image = frame end
+                local current = images.current(source)
+                if current and button.Icon.Image ~= current then button.Icon.Image = current end
             end
         end
     end)
@@ -1954,7 +1966,6 @@ local C_SUB = Color3.fromRGB(185, 185, 200)
 local WHITE = Color3.new(1, 1, 1)
 local MENU_W, MENU_H = 370, 340
 local ORB_W, ORB_H = 92, 44
-local RESET_DECAL_ID = 86906236197234
 local uiConns = {}
 local function mountGui(gui)
     local mounted = false
@@ -2100,63 +2111,6 @@ local subtitle = create("TextLabel", {
     LayoutOrder = 3,
 }, titleRow)
 create("UIPadding", { PaddingLeft = UDim.new(0, 7) }, subtitle)
-local function httpGet(url)
-    local ok, body = pcall(function() return game:HttpGet(url) end)
-    if ok and type(body) == "string" and #body > 0 then return body end
-    local req = request or http_request or (syn and syn.request)
-    if req then
-        local okR, res = pcall(req, { Url = url, Method = "GET" })
-        if okR and type(res) == "table" and res.StatusCode == 200 then return res.Body end
-    end
-    return nil
-end
-local function watchGameIcon()
-    local t0 = os.clock()
-    while not unloaded and gameIcon.Parent and os.clock() - t0 < 10 do
-        if gameIcon.IsLoaded then
-            gameIconFallback.Visible = false
-            gameIcon.BackgroundTransparency = 1
-            return
-        end
-        task.wait(0.1)
-    end
-end
-local function showGameIcon(image)
-    if unloaded or not image or not gameIcon.Parent then return end
-    gameIcon.Image = image
-    task.spawn(watchGameIcon)
-end
-local function loadGameIcon()
-    local getAsset = getcustomasset or getsynasset
-    local id = tostring(game.GameId)
-    local file = "nnb_Icon_" .. id .. ".png"
-    local cached
-    if getAsset then
-        pcall(function()
-            if not isfile or isfile(file) then
-                showGameIcon(getAsset(file))
-                if readfile then cached = readfile(file) end
-            end
-        end)
-    end
-    if getAsset and writefile then
-        pcall(function()
-            local url = "https://thumbnails.roblox.com/v1/games/icons?universeIds=" .. id
-                .. "&size=512x512&format=Png&isCircular=false"
-            local body = httpGet(url)
-            if not body then return end
-            local imageUrl = HttpService:JSONDecode(body).data[1].imageUrl
-            local png = imageUrl and httpGet(imageUrl)
-            if not png or png:sub(2, 4) ~= "PNG" or png == cached then return end
-            writefile(file, png)
-            showGameIcon(getAsset(file))
-        end)
-    end
-    if not unloaded and gameIcon.Parent and gameIcon.Image == "" then
-        showGameIcon("rbxthumb://type=GameIcon&id=" .. id .. "&w=150&h=150")
-    end
-end
-task.spawn(loadGameIcon)
 local function titleButton(name, x, color)
     local b = create("TextButton", {
         Name = name,
@@ -2197,20 +2151,101 @@ create("UIStroke", { Color = WHITE, Thickness = 2 }, lens)
 createLine(searchBtn, 17.5, 17.5, 21, 21)
 local resetIcon = create("ImageLabel", {
     Name = "ResetIcon",
-    Image = "rbxthumb://type=Asset&id=" .. RESET_DECAL_ID .. "&w=150&h=150",
     BackgroundTransparency = 1,
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5),
     Size = UDim2.fromOffset(18, 18),
     ScaleType = Enum.ScaleType.Fit,
 }, resetBtn)
-task.spawn(function()
-    pcall(function()
-        local decal = game:GetObjects("rbxassetid://" .. RESET_DECAL_ID)[1]
-        local texture = decal and decal.Texture
-        if texture and texture ~= "" then resetIcon.Image = texture end
+do
+    local RESET_DECAL_ID = 86906236197234
+    local getAsset = getcustomasset or getsynasset
+    local useFolder = FOLDERS.ensure(FOLDERS.menuIcon)
+    local function iconPath(fileName)
+        if useFolder then return FOLDERS.menuIcon .. "/" .. fileName end
+        return fileName
+    end
+    local function httpGet(url)
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if ok and type(body) == "string" and #body > 0 then return body end
+        local req = request or http_request or (syn and syn.request)
+        if req then
+            local okR, res = pcall(req, { Url = url, Method = "GET" })
+            if okR and type(res) == "table" and res.StatusCode == 200 then return res.Body end
+        end
+        return nil
+    end
+    local function showIcon(label, image)
+        if unloaded or not image or not label.Parent then return end
+        label.Image = image
+        if label ~= gameIcon then return end
+        task.spawn(function()
+            local t0 = os.clock()
+            while not unloaded and gameIcon.Parent and os.clock() - t0 < 10 do
+                if gameIcon.IsLoaded then
+                    gameIconFallback.Visible = false
+                    gameIcon.BackgroundTransparency = 1
+                    return
+                end
+                task.wait(0.1)
+            end
+        end)
+    end
+    local function showCached(label, file)
+        local cached
+        if getAsset then
+            pcall(function()
+                if not isfile or isfile(file) then
+                    showIcon(label, getAsset(file))
+                    if readfile then cached = readfile(file) end
+                end
+            end)
+        end
+        return cached
+    end
+    local function updateCache(label, file, cached, apiUrl)
+        if not (getAsset and writefile) then return end
+        pcall(function()
+            local body = httpGet(apiUrl)
+            if not body then return end
+            local imageUrl = HttpService:JSONDecode(body).data[1].imageUrl
+            local png = imageUrl and httpGet(imageUrl)
+            if not png or png:sub(2, 4) ~= "PNG" or png == cached then return end
+            writefile(file, png)
+            showIcon(label, getAsset(file))
+        end)
+    end
+    task.spawn(function()
+        local id = tostring(game.GameId)
+        local file = iconPath("nnb_Icon_" .. id .. ".png")
+        local cached = showCached(gameIcon, file)
+        updateCache(gameIcon, file, cached,
+            "https://thumbnails.roblox.com/v1/games/icons?universeIds=" .. id
+            .. "&size=512x512&format=Png&isCircular=false")
+        if gameIcon.Parent and gameIcon.Image == "" then
+            showIcon(gameIcon, "rbxthumb://type=GameIcon&id=" .. id .. "&w=150&h=150")
+        end
     end)
-end)
+    task.spawn(function()
+        local file = iconPath("nnb_Icon_Reset.png")
+        local cached = showCached(resetIcon, file)
+        if resetIcon.Image == "" then
+            showIcon(resetIcon, "rbxthumb://type=Asset&id=" .. RESET_DECAL_ID .. "&w=420&h=420")
+        end
+        local texture
+        pcall(function()
+            local decal = game:GetObjects("rbxassetid://" .. RESET_DECAL_ID)[1]
+            if decal and decal.Texture ~= "" then texture = decal.Texture end
+        end)
+        local imageId = texture and string.match(texture, "%d+") or tostring(RESET_DECAL_ID)
+        updateCache(resetIcon, file, cached,
+            "https://thumbnails.roblox.com/v1/assets?assetIds=" .. imageId
+            .. "&size=420x420&format=Png&isCircular=false")
+        if texture and not (getAsset and isfile and isfile(file)) then
+            showIcon(resetIcon, texture)
+        end
+    end)
+end
 createLine(minBtn, 7, 20, 21, 20)
 createLine(closeBtn, 7.5, 7.5, 20.5, 20.5)
 createLine(closeBtn, 20.5, 7.5, 7.5, 20.5)
@@ -2648,12 +2683,69 @@ local function makeToggle(label, key, terms)
 end
 local function makeIconReplacer()
     local item = makeItem("IconReplacer",
-        "图标替换 恢复 图片 图像 贴花 本地 文件 槽位 选择全部 清空选择 选择本地图片 替换所选 替换全部 恢复所选 恢复全部 输入贴花/图像ID icon image decal replace restore file gif png jpg tiff webp heic avif id")
+        "图标替换 恢复 图片 图像 贴花 本地 文件 槽位 历史记录 选择历史ID 清空历史ID 删除 选择全部 清空选择 选择本地图片 替换所选 替换全部 恢复所选 恢复全部 输入贴花/图像ID icon image decal history replace restore file gif png jpg tiff webp heic avif id")
     createText(createRow(item, "Title", 22), "图标替换", 15, WHITE)
     local currentSource = nil
     local selected = {}
+    local HISTORY_FILE = "nnb_Hotbar_IdHistory.json"
+    local history = {}
+    if isfile and readfile then
+        pcall(function()
+            if not isfile(HISTORY_FILE) then return end
+            local seen = {}
+            for _, record in ipairs(HttpService:JSONDecode(readfile(HISTORY_FILE))) do
+                if type(record) == "table" and type(record.id) == "string"
+                    and string.match(record.id, "^%d+$") and not seen[record.id] then
+                    seen[record.id] = true
+                    local kind = record.kind
+                    if kind ~= "贴花" and kind ~= "图像" then kind = "贴花/图像" end
+                    table.insert(history, { id = record.id, kind = kind })
+                end
+            end
+        end)
+    end
+    local function saveHistory()
+        if not writefile then return end
+        local ok = pcall(function()
+            writefile(HISTORY_FILE, HttpService:JSONEncode(history))
+        end)
+        if not ok then notify("历史 ID 保存失败") end
+    end
+    local function historyLabel(record)
+        return record.kind .. " ID：" .. record.id
+    end
     local idInput = createInput(createRow(item, "IdRow", 32), "输入贴花/图像 ID……", {
         Size = UDim2.new(1, -1, 1, 0),
+    })
+    local historyButton = createButton(createRow(item, "HistoryRow", 32), "选择历史 ID  ▼", C_BTN, {
+        Size = UDim2.new(1, -1, 1, 0),
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
+    local historyPanel = createRow(item, "HistoryPanel", 220)
+    historyPanel.Visible = false
+    local historySearch = createInput(historyPanel, "搜索……", { Size = UDim2.new(1, -1, 0, 30) })
+    local historyList = create("ScrollingFrame", {
+        Position = UDim2.fromOffset(0, 36),
+        Size = UDim2.new(1, -1, 1, -72),
+        BackgroundColor3 = C_BAR,
+        BorderSizePixel = 0,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 5,
+        ScrollBarImageColor3 = C_GRAY,
+    }, historyPanel)
+    corner(historyList, UDim.new(0, 8))
+    create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, historyList)
+    local historyEmpty = createText(historyPanel, "", 12, C_GRAY, {
+        Position = UDim2.fromOffset(8, 44),
+        Size = UDim2.new(1, -16, 0, 40),
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Center,
+    })
+    local clearHistoryButton = createButton(historyPanel, "清空历史 ID", C_RED, {
+        Position = UDim2.new(0, 0, 1, -30),
+        Size = UDim2.new(1, -1, 0, 30),
     })
     local fileButton = createButton(createRow(item, "FileRow", 32), "选择本地图片  ▼", C_BTN, {
         Size = UDim2.new(1, -1, 1, 0),
@@ -2708,15 +2800,28 @@ local function makeIconReplacer()
         TextTruncate = Enum.TextTruncate.AtEnd,
     })
     local fileRows = {}
+    local historyRows = {}
     local function selectedFile()
         return currentSource and string.match(currentSource, "^file:(.+)$")
     end
-    local function refreshFileState()
+    local function selectedId()
+        return currentSource and string.match(currentSource, "^id:(%d+)$")
+    end
+    local function refreshPickerState()
         local name = selectedFile()
         fileButton.Text = (name or "选择本地图片") .. (filePanel.Visible and "  ▲" or "  ▼")
         for _, entry in ipairs(fileRows) do
             entry.button.BackgroundColor3 = entry.name == name and C_PICK or C_BTN
         end
+        local id = selectedId()
+        local chosen
+        for _, record in ipairs(history) do
+            if record.id == id then chosen = historyLabel(record) end
+        end
+        for _, row in ipairs(historyRows) do
+            row.button.BackgroundColor3 = row.record.id == id and C_PICK or C_BTN
+        end
+        historyButton.Text = (chosen or "选择历史 ID") .. (historyPanel.Visible and "  ▲" or "  ▼")
     end
     local function describe(source, entry)
         local kind, value = string.match(source, "^(%a+):(.+)$")
@@ -2727,18 +2832,18 @@ local function makeIconReplacer()
         currentSource = nil
         previewImage.Image = ""
         previewText.Text = "尚未选择图片"
-        refreshFileState()
+        refreshPickerState()
     end
     local function setSource(source)
         currentSource = source
-        refreshFileState()
+        refreshPickerState()
         images.forget(source)
         previewImage.Image = ""
         previewText.Text = "加载中…\n" .. describe(source)
         images.request(source, function(entry)
             if currentSource ~= source then return end
             if entry.status == "ready" then
-                previewImage.Image = images.frame(source)
+                previewImage.Image = images.current(source)
                 previewText.Text = describe(source, entry)
                 if rewriteApply then pcall(rewriteApply) end
             else
@@ -2747,6 +2852,105 @@ local function makeIconReplacer()
             end
         end)
     end
+    local function normalizeQuery(str)
+        str = string.lower(str)
+        str = string.gsub(str, "%s+", "")
+        str = string.gsub(str, "：", "")
+        str = string.gsub(str, ":", "")
+        return str
+    end
+    local function filterHistory()
+        local query = normalizeQuery(historySearch.Text)
+        local visible = 0
+        for _, row in ipairs(historyRows) do
+            local match = string.find(normalizeQuery(historyLabel(row.record)), query, 1, true) ~= nil
+            row.button.Visible = match
+            if match then visible = visible + 1 end
+        end
+        historyEmpty.Visible = visible == 0
+        historyEmpty.Text = #history == 0 and "暂无历史 ID" or "没有匹配的历史 ID"
+    end
+    local rebuildHistory
+    local function removeHistory(id)
+        for index, record in ipairs(history) do
+            if record.id == id then
+                table.remove(history, index)
+                break
+            end
+        end
+        saveHistory()
+        rebuildHistory()
+    end
+    rebuildHistory = function()
+        for _, row in ipairs(historyRows) do row.button:Destroy() end
+        table.clear(historyRows)
+        if historyPanel.Visible then
+            for index, record in ipairs(history) do
+                local button = createButton(historyList, "", C_BTN, {
+                    Size = UDim2.new(1, -6, 0, 32),
+                    LayoutOrder = index,
+                })
+                create("ImageLabel", {
+                    BackgroundTransparency = 1,
+                    Position = UDim2.fromOffset(4, 3),
+                    Size = UDim2.fromOffset(26, 26),
+                    ScaleType = Enum.ScaleType.Fit,
+                    Image = "rbxthumb://type=Asset&id=" .. record.id .. "&w=150&h=150",
+                }, button)
+                createText(button, historyLabel(record), 12, WHITE, {
+                    Font = Enum.Font.Gotham,
+                    Position = UDim2.fromOffset(36, 0),
+                    Size = UDim2.new(1, -66, 1, 0),
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                })
+                local removeButton = createButton(button, "", C_RED, {
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(1, -5, 0.5, 0),
+                    Size = UDim2.fromOffset(22, 22),
+                })
+                createLine(removeButton, 7, 7, 15, 15, 1.8)
+                createLine(removeButton, 15, 7, 7, 15, 1.8)
+                button.Activated:Connect(function()
+                    if selectedId() == record.id then
+                        clearSource()
+                    else
+                        idInput.Text = ""
+                        setSource("id:" .. record.id)
+                    end
+                end)
+                removeButton.Activated:Connect(function() removeHistory(record.id) end)
+                table.insert(historyRows, { record = record, button = button })
+            end
+        end
+        filterHistory()
+        refreshPickerState()
+    end
+    local function remember(id, kind)
+        for index, record in ipairs(history) do
+            if record.id == id then
+                if kind == "贴花/图像" then kind = record.kind end
+                table.remove(history, index)
+                break
+            end
+        end
+        table.insert(history, 1, { id = id, kind = kind or "贴花/图像" })
+        saveHistory()
+        rebuildHistory()
+    end
+    historyButton.Activated:Connect(function()
+        historyPanel.Visible = not historyPanel.Visible
+        rebuildHistory()
+        historyList.CanvasPosition = Vector2.new(0, 0)
+    end)
+    historySearch:GetPropertyChangedSignal("Text"):Connect(function()
+        filterHistory()
+        historyList.CanvasPosition = Vector2.new(0, 0)
+    end)
+    clearHistoryButton.Activated:Connect(function()
+        table.clear(history)
+        saveHistory()
+        rebuildHistory()
+    end)
     idInput:GetPropertyChangedSignal("Text"):Connect(function()
         local digits = string.gsub(idInput.Text, "%D", "")
         if digits ~= idInput.Text then idInput.Text = digits end
@@ -2759,17 +2963,22 @@ local function makeIconReplacer()
             return
         end
         setSource("id:" .. id)
+        images.request("id:" .. id, function(entry)
+            if entry.status == "ready" and entry.confirmed then
+                remember(id, entry.kind)
+            end
+        end)
     end)
     local function filterFiles()
         local query = string.lower(fileSearch.Text)
         local visible = 0
         for _, entry in ipairs(fileRows) do
-            local match = isMatch(query, string.lower(entry.name))
+            local match = string.find(string.lower(entry.name), query, 1, true) ~= nil
             entry.button.Visible = match
             if match then visible = visible + 1 end
         end
-    emptyLabel.Visible = visible == 0
-        emptyLabel.Text = #fileRows == 0 and ("配置文件所在目录没有图片\n" .. CONFIG_FILE) or "没有匹配的文件"
+        emptyLabel.Visible = visible == 0
+        emptyLabel.Text = #fileRows == 0 and ("请把图片放进文件夹\n" .. FOLDERS.userIcon) or "没有匹配的文件"
         fileList.CanvasPosition = Vector2.new(0, 0)
     end
     local function reloadFiles()
@@ -2816,19 +3025,19 @@ local function makeIconReplacer()
                 })
                 images.preview(name, function(result)
                     if not picture.Parent or result.status ~= "ready" then return end
-                    picture.Image = images.frame("thumb:" .. name)
+                    picture.Image = images.current("thumb:" .. name)
                     placeholder.Visible = false
                 end)
             end
         end
         filterFiles()
-        refreshFileState()
+        refreshPickerState()
         if not supported then emptyLabel.Text = "执行器不支持 listfiles" end
     end
     fileButton.Activated:Connect(function()
         filePanel.Visible = not filePanel.Visible
         if filePanel.Visible then reloadFiles() end
-        refreshFileState()
+        refreshPickerState()
     end)
     reloadButton.Activated:Connect(reloadFiles)
     fileSearch:GetPropertyChangedSignal("Text"):Connect(filterFiles)
@@ -2928,14 +3137,14 @@ local function makeIconReplacer()
         if filePanel.Visible then
             for _, entry in ipairs(fileRows) do
                 if entry.deferred then
-                    local frame = images.frame("thumb:" .. entry.name)
-                    if frame and entry.picture.Image ~= frame then entry.picture.Image = frame end
+                    local current = images.current("thumb:" .. entry.name)
+                    if current and entry.picture.Image ~= current then entry.picture.Image = current end
                 end
             end
         end
         if not currentSource then return end
-        local frame = images.frame(currentSource)
-        if frame and previewImage.Image ~= frame then previewImage.Image = frame end
+        local current = images.current(currentSource)
+        if current and previewImage.Image ~= current then previewImage.Image = current end
     end))
 end
 makeCategory("快捷栏扩容至 10 格", "ExpandHotbar")
@@ -2971,7 +3180,7 @@ makeToggle("显示槽位编号", "showNumber", "数字 number")
 makeSlider("编号字号", "numberSize", "字体大小 number size", fmtPx)
 makeColor("编号颜色", "number", "number")
 makeGroup("高亮", "Highlight", "装备")
-makeToggle("高亮", "showHighlight", "highlight equipped")
+makeToggle("装备高亮", "showEquipHighlight", "highlight equipped")
 makeSlider("高亮缩放", "highlightScale", "highlight scale", fmtPct)
 makeColor("高亮颜色", "highlight", "highlight")
 makeGroup("交互", "Interaction")
