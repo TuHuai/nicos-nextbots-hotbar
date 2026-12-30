@@ -2061,28 +2061,28 @@ local titleRow = create("Frame", {
     Name = "TitleRow",
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(10, 0),
-    Size = UDim2.new(1, -152, 0, 38),
+    Size = UDim2.new(1, -142, 0, 38),
     ClipsDescendants = true,
 }, titleBar)
 create("UIListLayout", {
     FillDirection = Enum.FillDirection.Horizontal,
     VerticalAlignment = Enum.VerticalAlignment.Center,
     SortOrder = Enum.SortOrder.LayoutOrder,
-    Padding = UDim.new(0, 5),
+    Padding = UDim.new(0, 2.34),
 }, titleRow)
 local gameIcon = create("ImageLabel", {
     Name = "GameIcon",
     BackgroundColor3 = C_BTN,
     BorderSizePixel = 0,
-    Size = UDim2.fromOffset(26, 26),
+    Size = UDim2.fromOffset(35.86, 35.86),
     LayoutOrder = 1,
 }, titleRow)
-corner(gameIcon, UDim.new(0, 6))
+corner(gameIcon, UDim.new(0, 8.28))
 local gameIconFallback = create("TextLabel", {
     Name = "Fallback",
     Text = "n",
     FontFace = Font.new("rbxasset://fonts/families/Arimo.json", Enum.FontWeight.Bold),
-    TextSize = 18,
+    TextSize = 24.83,
     TextColor3 = WHITE,
     BackgroundTransparency = 1,
     Size = UDim2.fromScale(1, 1),
@@ -2091,26 +2091,26 @@ create("TextLabel", {
     Name = "GameTitle",
     Text = game.GameId == 3800167095 and "ico's testing" or "ico's nextbots",
     FontFace = Font.new("rbxasset://fonts/families/Arimo.json", Enum.FontWeight.Bold),
-    TextSize = 16,
+    TextSize = 17.46,
     TextColor3 = WHITE,
     BackgroundTransparency = 1,
     AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 26),
+    Size = UDim2.fromOffset(0, 35.86),
     LayoutOrder = 2,
 }, titleRow)
 local subtitle = create("TextLabel", {
     Name = "Subtitle",
     Text = "快捷栏修改",
     Font = Enum.Font.Gotham,
-    TextSize = 11,
+    TextSize = 12,
     TextColor3 = WHITE,
     TextTransparency = 0.5,
     BackgroundTransparency = 1,
     AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 26),
+    Size = UDim2.fromOffset(0, 35.86),
     LayoutOrder = 3,
 }, titleRow)
-create("UIPadding", { PaddingLeft = UDim.new(0, 7) }, subtitle)
+create("UIPadding", { PaddingLeft = UDim.new(0, 9.66) }, subtitle)
 local function titleButton(name, x, color)
     local b = create("TextButton", {
         Name = name,
@@ -2136,10 +2136,10 @@ local function createLine(parent, x1, y1, x2, y2, thickness, color)
     }, parent)
     corner(f, UDim.new(1, 0))
 end
-local searchBtn = titleButton("Search", -136, C_BTN)
-local resetBtn = titleButton("Reset", -102, C_BTN)
-local minBtn = titleButton("Minimize", -68, C_BTN)
-local closeBtn = titleButton("Close", -34, C_RED)
+local searchBtn = titleButton("Search", -132, C_BTN)
+local resetBtn = titleButton("Reset", -98, C_BTN)
+local minBtn = titleButton("Minimize", -64, C_BTN)
+local closeBtn = titleButton("Close", -30, C_RED)
 local lens = create("Frame", {
     Name = "Lens",
     BackgroundTransparency = 1,
