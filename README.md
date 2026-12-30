@@ -11,6 +11,12 @@
 在执行器中运行：
 
 ```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/TuHuai/nicos-nextbots-hotbar/refs/heads/main/loader.lua"))()
+```
+
+或
+
+```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/TuHuai/nicos-nextbots-hotbar/refs/heads/main/nn_hotbar.luau"))()
 ```
 
@@ -60,4 +66,4 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/TuHuai/nicos-nextbots
 
 ## 语言
 
-脚本界面目前只有简体中文，英文版脚本尚未提供。
+脚本提供简体中文版（`nn_hotbar.luau`）和英文版（`nn_hotbar.en.luau`）。
