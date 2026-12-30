@@ -11,7 +11,13 @@ Expands the nico's nextbots hotbar to 10 slots and lets you customize how it loo
 Run this in your executor:
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/TuHuai/nicos-nextbots-hotbar/refs/heads/main/nn_hotbar.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/TuHuai/nicos-nextbots-hotbar/refs/heads/main/loader.lua"))()
+```
+
+or
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/TuHuai/nicos-nextbots-hotbar/refs/heads/main/nn_hotbar.en.luau"))()
 ```
 
 The script only works in nico's nextbots and its testing place. It exits immediately in other games.
@@ -60,4 +66,4 @@ Using third-party executors violates the Roblox Terms of Use and may get your ac
 
 ## Language
 
-The in-game UI is currently Simplified Chinese only. An English version of the script is not available yet.
+The script is available in Simplified Chinese (`nn_hotbar.luau`) and English (`nn_hotbar.en.luau`).
